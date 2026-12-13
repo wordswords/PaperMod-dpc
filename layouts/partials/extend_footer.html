@@ -42,6 +42,17 @@
                     if (site.tag) sitePart.append(' (' + site.tag + ')');
                     parts.push(sitePart);
                 }
+                const buildscripts = data.buildscripts;
+                if (buildscripts && buildscripts.commit) {
+                    const buildscriptsLink = document.createElement('a');
+                    buildscriptsLink.href = 'https://github.com/wordswords/PaperMod-dpc-buildscripts/commit/' + encodeURIComponent(buildscripts.commit);
+                    buildscriptsLink.textContent = buildscripts.commit;
+                    buildscriptsLink.rel = 'noopener noreferrer';
+                    buildscriptsLink.target = '_blank';
+                    const buildscriptsPart = document.createDocumentFragment();
+                    buildscriptsPart.append('Build scripts: ', buildscriptsLink, buildscripts.tag ? ' (' + buildscripts.tag + ')' : '');
+                    parts.push(buildscriptsPart);
+                }
                 if (parts.length > 0) {
                     gitHashesElement.replaceChildren();
                     parts.forEach((part, index) => {
