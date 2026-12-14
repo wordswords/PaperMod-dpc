@@ -1,69 +1,94 @@
 {{- /* Footer custom content area start */ -}}
 <script>
-    const gitHashesElement = document.getElementById('git-hashes');
-    if (gitHashesElement) {
+    (() => {
+        const gitHashesElement = document.getElementById('git-hashes');
+        if (!gitHashesElement) return;
+
+        // Repositories for entries that are not in the repo that owns the site.
+        const themeRepo = 'wordswords/PaperMod-dpc';
+        const buildscriptsRepo = 'wordswords/PaperMod-dpc-buildscripts';
+
+        const fetchJson = url => fetch(url).then(response => {
+            if (!response.ok) throw new Error('Failed to fetch ' + url);
+            return response.json();
+        });
+
+        const externalLink = (href, text) => {
+            const link = document.createElement('a');
+            link.href = href;
+            link.textContent = text;
+            link.rel = 'noopener noreferrer';
+            link.target = '_blank';
+            return link;
+        };
+
+        // Branch names may contain "/", which GitHub needs as a path separator
+        // rather than %2F, so encode each segment separately.
+        const refPath = ref => ref.split('/').map(encodeURIComponent).join('/');
+
+        // "Label: <commit> (branch, tag)"; the hash links to the commit, the
+        // branch to that branch, and the tag is shown as plain text.
+        const entry = (label, repo, info) => {
+            if (!info || !info.commit) return null;
+            const fragment = document.createDocumentFragment();
+            const notes = [];
+            fragment.append(label + ': ');
+            fragment.append(externalLink(
+                'https://github.com/' + repo + '/commit/' + encodeURIComponent(info.commit),
+                info.commit
+            ));
+            if (typeof info.branch === 'string' && info.branch) {
+                notes.push(externalLink(
+                    'https://github.com/' + repo + '/tree/' + refPath(info.branch),
+                    info.branch
+                ));
+            }
+            if (info.tag) notes.push(document.createTextNode(info.tag));
+            if (notes.length > 0) {
+                fragment.append(' (');
+                notes.forEach((note, index) => {
+                    if (index > 0) fragment.append(', ');
+                    fragment.append(note);
+                });
+                fragment.append(')');
+            }
+            return fragment;
+        };
+
+        // The site repo is only known at build time (see github-repo.json), so
+        // fall back to an unlinked hash when it could not be determined.
+        const siteEntry = (info, repo) => {
+            if (!info || !info.commit) return null;
+            if (typeof repo === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+                return entry('Site', repo, info);
+            }
+            const notes = [info.branch, info.tag].filter(note => typeof note === 'string' && note);
+            const fragment = document.createDocumentFragment();
+            fragment.append('Site: ' + info.commit + (notes.length > 0 ? ' (' + notes.join(', ') + ')' : ''));
+            return fragment;
+        };
+
         Promise.all([
-            fetch('{{ "git_hashes.json" | relURL }}').then(response => {
-                if (!response.ok) throw new Error('Failed to fetch git hashes');
-                return response.json();
-            }),
-            fetch('{{ "github-repo.json" | relURL }}').then(response => {
-                if (!response.ok) throw new Error('Failed to fetch GitHub repository');
-                return response.json();
-            }).catch(() => null)
+            fetchJson('{{ "git_hashes.json" | relURL }}'),
+            fetchJson('{{ "github-repo.json" | relURL }}').catch(() => null)
         ])
             .then(([data, githubRepo]) => {
-                const theme = data.theme;
-                const site = data.site;
-                const parts = [];
-                if (theme && theme.commit) {
-                    const themeLink = document.createElement('a');
-                    themeLink.href = 'https://github.com/wordswords/PaperMod-dpc/commit/' + encodeURIComponent(theme.commit);
-                    themeLink.textContent = theme.commit;
-                    themeLink.rel = 'noopener noreferrer';
-                    themeLink.target = '_blank';
-                    const themePart = document.createDocumentFragment();
-                    themePart.append('Theme: ', themeLink, theme.tag ? ' (' + theme.tag + ')' : '');
-                    parts.push(themePart);
-                }
-                if (site && site.commit) {
-                    const sitePart = document.createDocumentFragment();
-                    const repo = githubRepo && githubRepo.repo;
-                    if (typeof repo === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
-                        const siteLink = document.createElement('a');
-                        siteLink.href = 'https://github.com/' + repo + '/commit/' + encodeURIComponent(site.commit);
-                        siteLink.textContent = site.commit;
-                        siteLink.rel = 'noopener noreferrer';
-                        siteLink.target = '_blank';
-                        sitePart.append('Site: ', siteLink);
-                    } else {
-                        sitePart.append('Site: ' + site.commit);
-                    }
-                    if (site.tag) sitePart.append(' (' + site.tag + ')');
-                    parts.push(sitePart);
-                }
-                const buildscripts = data.buildscripts;
-                if (buildscripts && buildscripts.commit) {
-                    const buildscriptsLink = document.createElement('a');
-                    buildscriptsLink.href = 'https://github.com/wordswords/PaperMod-dpc-buildscripts/commit/' + encodeURIComponent(buildscripts.commit);
-                    buildscriptsLink.textContent = buildscripts.commit;
-                    buildscriptsLink.rel = 'noopener noreferrer';
-                    buildscriptsLink.target = '_blank';
-                    const buildscriptsPart = document.createDocumentFragment();
-                    buildscriptsPart.append('Build scripts: ', buildscriptsLink, buildscripts.tag ? ' (' + buildscripts.tag + ')' : '');
-                    parts.push(buildscriptsPart);
-                }
-                if (parts.length > 0) {
-                    gitHashesElement.replaceChildren();
-                    parts.forEach((part, index) => {
-                        if (index > 0) gitHashesElement.append(' · ');
-                        gitHashesElement.append(part);
-                    });
-                }
+                const repo = githubRepo && githubRepo.repo;
+                const parts = [
+                    entry('Theme', themeRepo, data.theme),
+                    siteEntry(data.site, repo),
+                    entry('Build scripts', buildscriptsRepo, data.buildscripts)
+                ].filter(part => part !== null);
+                if (parts.length === 0) return;
+                gitHashesElement.replaceChildren();
+                parts.forEach((part, index) => {
+                    if (index > 0) gitHashesElement.append(' · ');
+                    gitHashesElement.append(part);
+                });
             })
             .catch(() => {
                 gitHashesElement.textContent = 'Hashes not found.';
             });
-    }
+    })();
 </script>
 {{- /* Footer custom content area end */ -}}
